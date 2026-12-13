@@ -1,4 +1,4 @@
-"""Build complete USR: title page, theory and 10 tests per topic, answer keys."""
+"""Build complete USR: title page, all theory, grouped tests, answer keys."""
 import random
 from build_tests import load
 from pathlib import Path
@@ -40,38 +40,62 @@ def build(subject, filename, count):
     normal.paragraph_format.first_line_indent = Cm(1.25)
     normal.paragraph_format.alignment = WD_ALIGN_PARAGRAPH.JUSTIFY
     normal.paragraph_format.space_after = Pt(0)
-    for name, size in [('Title', 18), ('Heading 1', 14)]:
+    for name, size in [('Title', 18), ('Heading 1', 16), ('Heading 2', 14)]:
         style = doc.styles[name]
         style.font.name = 'Times New Roman'
         style.font.size = Pt(size)
         style.font.bold = True
         style.font.color.rgb = RGBColor(0, 0, 0)
         style.paragraph_format.first_line_indent = Cm(0)
+        style.paragraph_format.alignment = WD_ALIGN_PARAGRAPH.LEFT
+        style.paragraph_format.space_before = Pt(12)
+        style.paragraph_format.space_after = Pt(8)
+        style.paragraph_format.keep_with_next = True
+    normal.paragraph_format.widow_control = True
     def title_line(text, bold=False, space=0, alignment=WD_ALIGN_PARAGRAPH.CENTER):
         p = doc.add_paragraph()
         p.alignment = alignment
         p.paragraph_format.first_line_indent = Cm(0)
         p.paragraph_format.space_after = Pt(space)
+        p.paragraph_format.line_spacing = 1.15
         p.add_run(text).bold = bold
     title_line('________________________________________')
     title_line('(наименование учреждения образования)')
     title_line('________________________________________')
-    title_line('(факультет, кафедра)', space=65)
+    title_line('(факультет, кафедра)', space=80)
     title_line('УПРАВЛЯЕМАЯ САМОСТОЯТЕЛЬНАЯ РАБОТА', True, 12)
     title_line(f'по дисциплине «{subject}»', True, 12)
-    title_line('Теория и тестовые задания', space=55)
+    title_line('Теория и тестовые задания', space=65)
     title_line('Выполнил(а): __________________________', alignment=WD_ALIGN_PARAGRAPH.RIGHT)
     title_line('Группа: ______________________________', alignment=WD_ALIGN_PARAGRAPH.RIGHT)
     title_line('Проверил(а): __________________________', space=60, alignment=WD_ALIGN_PARAGRAPH.RIGHT)
     title_line('____________________, 20____ г.')
     doc.add_page_break()
     doc.add_paragraph('Содержание', 'Heading 1')
+    for label in ('I. Теоретическая часть',):
+        p = doc.add_paragraph(label)
+        p.paragraph_format.first_line_indent = Cm(0)
+        p.add_run().bold = True
+        for run in p.runs:
+            run.bold = True
     for heading in headings:
         p = doc.add_paragraph(heading)
         p.paragraph_format.first_line_indent = Cm(0)
-    doc.add_paragraph('Учебный материал подготовлен по приложенным конспектам. Счета и нормативные условия применяются с учётом законодательства страны, рабочего плана счетов и учётной политики организации.')
-    if subject == 'Бухгалтерский учёт':
-        doc.add_paragraph('Для выделения десяти тем учёт фондов организации и учёт финансовых вложений рассматриваются как самостоятельные пункты.')
+        p.paragraph_format.left_indent = Cm(0.6)
+        p.paragraph_format.line_spacing = 1.15
+        p.paragraph_format.space_after = Pt(4)
+        p.alignment = WD_ALIGN_PARAGRAPH.LEFT
+    for label in ('II. Тестовые задания', 'III. Ключи ответов'):
+        p = doc.add_paragraph(label)
+        p.paragraph_format.first_line_indent = Cm(0)
+        p.runs[0].bold = True
+    note = doc.add_paragraph('Примечание. Материал составлен по приложенным учебным конспектам. Счета и нормативные условия следует соотносить с применимым законодательством и учётной политикой организации.')
+    note.paragraph_format.space_before = Pt(12)
+    note.paragraph_format.first_line_indent = Cm(0)
+    note.paragraph_format.line_spacing = 1
+    for run in note.runs:
+        run.font.size = Pt(11)
+        run.italic = True
     topics = []
     for text in paragraphs:
         if HEADING.match(text):
@@ -82,18 +106,29 @@ def build(subject, filename, count):
     assert len(topics) == len(tests) == count
     rng = random.Random('complete-' + subject)
     keys = []
-    for index, ((heading, theory), (_, questions)) in enumerate(zip(topics, tests), 1):
-        assert len(questions) == 10
-        doc.add_page_break()
-        doc.add_paragraph(heading, 'Heading 1')
-        p = doc.add_paragraph()
-        p.add_run('Теоретический материал').bold = True
+    doc.add_page_break()
+    doc.add_paragraph('I. Теоретическая часть', 'Heading 1')
+    for index, (heading, theory) in enumerate(topics, 1):
+        if index > 1:
+            doc.add_page_break()
+        doc.add_paragraph(heading, 'Heading 2')
         for text in theory:
-            doc.add_paragraph(text)
-        p = doc.add_paragraph()
-        p.add_run('Тестовые задания по теме').bold = True
-        p.paragraph_format.keep_with_next = True
-        doc.add_paragraph('Выберите один правильный ответ в каждом задании.')
+            p = doc.add_paragraph(text)
+            if text.startswith(('- ', '– ', '• ')) or re.match(r'^\d+\)', text):
+                p.paragraph_format.first_line_indent = Cm(0)
+                p.paragraph_format.left_indent = Cm(1.25)
+                p.paragraph_format.space_after = Pt(3)
+            elif text.endswith(':') and len(text) < 180:
+                p.paragraph_format.keep_with_next = True
+                p.runs[0].bold = True
+    doc.add_page_break()
+    doc.add_paragraph('II. Тестовые задания', 'Heading 1')
+    doc.add_paragraph(f'Всего заданий: {count * 10}. По каждой теме — 10 заданий. Выберите один правильный ответ из трёх предложенных. Нумерация начинается заново в каждой теме.')
+    for index, ((heading, _), (_, questions)) in enumerate(zip(topics, tests), 1):
+        assert len(questions) == 10
+        if index > 1:
+            doc.add_page_break()
+        doc.add_paragraph(heading, 'Heading 2')
         positions = [0, 1, 2] * 3 + [(index - 1) % 3]
         rng.shuffle(positions)
         answers = []
@@ -104,19 +139,24 @@ def build(subject, filename, count):
             p = doc.add_paragraph()
             p.paragraph_format.first_line_indent = Cm(0)
             p.paragraph_format.keep_with_next = True
+            p.paragraph_format.alignment = WD_ALIGN_PARAGRAPH.LEFT
+            p.paragraph_format.line_spacing = 1.15
+            p.paragraph_format.space_before = Pt(8)
+            p.paragraph_format.space_after = Pt(3)
             p.add_run(f'{number}. {question}').bold = True
             for option_index, option in enumerate(wrong):
                 p = doc.add_paragraph(f'{"абв"[option_index]}) {option}')
                 p.paragraph_format.first_line_indent = Cm(0)
                 p.paragraph_format.left_indent = Cm(0.5)
-                p.paragraph_format.line_spacing = 1
+                p.paragraph_format.line_spacing = 1.15
+                p.paragraph_format.alignment = WD_ALIGN_PARAGRAPH.LEFT
                 p.paragraph_format.keep_with_next = option_index < 2
                 if option_index == 2:
                     p.paragraph_format.space_after = Pt(6)
             answers.append(f'{number} — {"абв"[position]}')
         keys.append((heading, answers))
     doc.add_page_break()
-    doc.add_paragraph('Ключи ответов', 'Heading 1')
+    doc.add_paragraph('III. Ключи ответов', 'Heading 1')
     for heading, answers in keys:
         p = doc.add_paragraph()
         p.add_run(heading).bold = True
@@ -133,9 +173,20 @@ def build(subject, filename, count):
     path = OUT / f'УСР — {subject} — теория и тесты.docx'
     doc.save(path)
     check = Document(path)
-    assert len([p for p in check.paragraphs if p.style.name == 'Heading 1']) == count + 2
+    assert len([p for p in check.paragraphs if p.style.name == 'Heading 1']) == 4
     assert 'Выполнил(а)' in '\n'.join(p.text for p in check.paragraphs)
-    assert sum(p.text == 'Тестовые задания по теме' for p in check.paragraphs) == count
+    texts = [p.text for p in check.paragraphs]
+    theory_start = texts.index('I. Теоретическая часть', texts.index('Содержание') + 2)
+    test_start = next(i for i, p in enumerate(check.paragraphs) if p.style.name == 'Heading 1' and p.text == 'II. Тестовые задания')
+    key_start = next(i for i, p in enumerate(check.paragraphs) if p.style.name == 'Heading 1' and p.text == 'III. Ключи ответов')
+    assert theory_start < test_start < key_start
+    assert sum(p.style.name == 'Heading 2' for p in check.paragraphs[theory_start:test_start]) == count
+    assert sum(p.style.name == 'Heading 2' for p in check.paragraphs[test_start:key_start]) == count
+    assert not any(t.startswith(('а) ', 'б) ', 'в) ')) for t in texts[theory_start:test_start])
+    for i, p in enumerate(check.paragraphs):
+        if p.style.name == 'Heading 2' and test_start < i < key_start:
+            end = next((j for j in range(i+1, key_start) if check.paragraphs[j].style.name == 'Heading 2'), key_start)
+            assert sum(t.startswith('а) ') for t in texts[i:end]) == 10
     assert sum(p.text.startswith(('а) ', 'б) ', 'в) ')) for p in check.paragraphs) == count * 30
     print(f'OK: {path.relative_to(ROOT)}; тем: {count}')
 
