@@ -1,0 +1,146 @@
+"""Build complete USR: title page, theory and 10 tests per topic, answer keys."""
+import random
+from build_tests import load
+from pathlib import Path
+import re
+from docx import Document
+from docx.shared import Cm, Pt, RGBColor
+from docx.enum.text import WD_ALIGN_PARAGRAPH
+from docx.oxml import OxmlElement
+from docx.oxml.ns import qn
+
+ROOT = Path(__file__).resolve().parents[1]
+OUT = ROOT / 'Готовые УСР' / 'Полные УСР'
+SOURCES = {
+    'Бухгалтерский учёт': ('уср (2).docx', 10),
+    'Анализ': ('УСР по теме «Анализ» (3).docx', 8),
+    'Аудит': ('УСР по теме «Аудит» (2).docx', 4),
+}
+HEADING = re.compile(r'^\d+\.\s')
+
+
+def build(subject, filename, count):
+    paragraphs = [p.text.strip() for p in Document(ROOT / filename).paragraphs if p.text.strip()]
+    paragraphs = paragraphs[1:]
+    if subject == 'Бухгалтерский учёт':
+        paragraphs += (ROOT / 'materials/accounting_additions.txt').read_text(encoding='utf-8').splitlines()
+    headings = [p for p in paragraphs if HEADING.match(p)]
+    assert len(headings) == count, (subject, headings)
+    assert [int(p.split('.')[0]) for p in headings] == list(range(1, count + 1))
+    doc = Document()
+    sec = doc.sections[0]
+    sec.page_width, sec.page_height = Cm(21), Cm(29.7)
+    sec.top_margin = sec.bottom_margin = Cm(2)
+    sec.left_margin, sec.right_margin = Cm(3), Cm(1.5)
+    sec.different_first_page_header_footer = True
+    normal = doc.styles['Normal']
+    normal.font.name = 'Times New Roman'
+    normal.font.size = Pt(14)
+    normal.paragraph_format.line_spacing = 1.5
+    normal.paragraph_format.first_line_indent = Cm(1.25)
+    normal.paragraph_format.alignment = WD_ALIGN_PARAGRAPH.JUSTIFY
+    normal.paragraph_format.space_after = Pt(0)
+    for name, size in [('Title', 18), ('Heading 1', 14)]:
+        style = doc.styles[name]
+        style.font.name = 'Times New Roman'
+        style.font.size = Pt(size)
+        style.font.bold = True
+        style.font.color.rgb = RGBColor(0, 0, 0)
+        style.paragraph_format.first_line_indent = Cm(0)
+    def title_line(text, bold=False, space=0, alignment=WD_ALIGN_PARAGRAPH.CENTER):
+        p = doc.add_paragraph()
+        p.alignment = alignment
+        p.paragraph_format.first_line_indent = Cm(0)
+        p.paragraph_format.space_after = Pt(space)
+        p.add_run(text).bold = bold
+    title_line('________________________________________')
+    title_line('(наименование учреждения образования)')
+    title_line('________________________________________')
+    title_line('(факультет, кафедра)', space=65)
+    title_line('УПРАВЛЯЕМАЯ САМОСТОЯТЕЛЬНАЯ РАБОТА', True, 12)
+    title_line(f'по дисциплине «{subject}»', True, 12)
+    title_line('Теория и тестовые задания', space=55)
+    title_line('Выполнил(а): __________________________', alignment=WD_ALIGN_PARAGRAPH.RIGHT)
+    title_line('Группа: ______________________________', alignment=WD_ALIGN_PARAGRAPH.RIGHT)
+    title_line('Проверил(а): __________________________', space=60, alignment=WD_ALIGN_PARAGRAPH.RIGHT)
+    title_line('____________________, 20____ г.')
+    doc.add_page_break()
+    doc.add_paragraph('Содержание', 'Heading 1')
+    for heading in headings:
+        p = doc.add_paragraph(heading)
+        p.paragraph_format.first_line_indent = Cm(0)
+    doc.add_paragraph('Учебный материал подготовлен по приложенным конспектам. Счета и нормативные условия применяются с учётом законодательства страны, рабочего плана счетов и учётной политики организации.')
+    if subject == 'Бухгалтерский учёт':
+        doc.add_paragraph('Для выделения десяти тем учёт фондов организации и учёт финансовых вложений рассматриваются как самостоятельные пункты.')
+    topics = []
+    for text in paragraphs:
+        if HEADING.match(text):
+            topics.append((text, []))
+        elif text.strip():
+            topics[-1][1].append(text)
+    tests = load()[subject]
+    assert len(topics) == len(tests) == count
+    rng = random.Random('complete-' + subject)
+    keys = []
+    for index, ((heading, theory), (_, questions)) in enumerate(zip(topics, tests), 1):
+        assert len(questions) == 10
+        doc.add_page_break()
+        doc.add_paragraph(heading, 'Heading 1')
+        p = doc.add_paragraph()
+        p.add_run('Теоретический материал').bold = True
+        for text in theory:
+            doc.add_paragraph(text)
+        p = doc.add_paragraph()
+        p.add_run('Тестовые задания по теме').bold = True
+        p.paragraph_format.keep_with_next = True
+        doc.add_paragraph('Выберите один правильный ответ в каждом задании.')
+        positions = [0, 1, 2] * 3 + [(index - 1) % 3]
+        rng.shuffle(positions)
+        answers = []
+        for number, (question, correct, *wrong) in enumerate(questions, 1):
+            rng.shuffle(wrong)
+            position = positions[number - 1]
+            wrong.insert(position, correct)
+            p = doc.add_paragraph()
+            p.paragraph_format.first_line_indent = Cm(0)
+            p.paragraph_format.keep_with_next = True
+            p.add_run(f'{number}. {question}').bold = True
+            for option_index, option in enumerate(wrong):
+                p = doc.add_paragraph(f'{"абв"[option_index]}) {option}')
+                p.paragraph_format.first_line_indent = Cm(0)
+                p.paragraph_format.left_indent = Cm(0.5)
+                p.paragraph_format.line_spacing = 1
+                p.paragraph_format.keep_with_next = option_index < 2
+                if option_index == 2:
+                    p.paragraph_format.space_after = Pt(6)
+            answers.append(f'{number} — {"абв"[position]}')
+        keys.append((heading, answers))
+    doc.add_page_break()
+    doc.add_paragraph('Ключи ответов', 'Heading 1')
+    for heading, answers in keys:
+        p = doc.add_paragraph()
+        p.add_run(heading).bold = True
+        p.paragraph_format.keep_with_next = True
+        doc.add_paragraph('; '.join(answers) + '.')
+    footer = sec.footer.paragraphs[0]
+    footer.alignment = WD_ALIGN_PARAGRAPH.CENTER
+    footer.paragraph_format.first_line_indent = Cm(0)
+    field = OxmlElement('w:fldSimple')
+    field.set(qn('w:instr'), 'PAGE')
+    footer._p.append(field)
+    doc.core_properties.title = f'УСР «{subject}» — теория и тесты'
+    doc.core_properties.language = 'ru-RU'
+    path = OUT / f'УСР — {subject} — теория и тесты.docx'
+    doc.save(path)
+    check = Document(path)
+    assert len([p for p in check.paragraphs if p.style.name == 'Heading 1']) == count + 2
+    assert 'Выполнил(а)' in '\n'.join(p.text for p in check.paragraphs)
+    assert sum(p.text == 'Тестовые задания по теме' for p in check.paragraphs) == count
+    assert sum(p.text.startswith(('а) ', 'б) ', 'в) ')) for p in check.paragraphs) == count * 30
+    print(f'OK: {path.relative_to(ROOT)}; тем: {count}')
+
+
+if __name__ == '__main__':
+    OUT.mkdir(parents=True, exist_ok=True)
+    for name, (filename, count) in SOURCES.items():
+        build(name, filename, count)

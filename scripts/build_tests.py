@@ -14,7 +14,7 @@ from docx.oxml.ns import qn
 ROOT = Path(__file__).resolve().parents[1]
 OUT = ROOT / 'Готовые УСР'
 LETTERS = 'абв'
-EXPECTED = {'Бухгалтерский учёт': 5, 'Анализ': 8, 'Аудит': 4}
+EXPECTED = {'Бухгалтерский учёт': 10, 'Анализ': 8, 'Аудит': 4}
 
 
 def load():
